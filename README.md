@@ -85,5 +85,52 @@ This is the place for you to write reflections:
 ### Mandatory (Subscriber) Reflections
 
 #### Reflection Subscriber-1
-
+1. RwLock<> is necessary because NOTIFICATIONS is a static variable shared across multiple
+threads. Without synchronization, concurrent reads and writes could cause data races,
+which Rust's compiler would not allow. RwLock<> is chosen over Mutex<> because RwLock<>
+allows multiple readers to access the data simultaneously, as long as there is no active
+writer. In this case, reading the notification list (list_all_as_string) is a very common
+operation, and it would be inefficient to block all readers just because one thread wants
+to read. Mutex<> only allows one thread to access the data at a time regardless of
+whether it is reading or writing, which would unnecessarily reduce concurrency and
+performance. Since reads are far more frequent than writes (adding a notification),
+RwLock<> is the better choice here.
+2. In Java, static variables are globally mutable and can be freely changed from static
+methods without any restrictions at the language level (though this can be unsafe in
+multi-threaded environments). Rust, however, enforces strict memory safety and
+thread-safety guarantees at compile time. Rust does not allow mutable static variables
+to be accessed freely because doing so would introduce the risk of data races in
+multi-threaded programs, which Rust is designed to prevent. To mutate a static variable
+in Rust, you must use synchronization primitives like Mutex<>, RwLock<>, or concurrent
+data structures like DashMap to ensure safe access. The lazy_static! macro helps by
+allowing complex types (like Vec or DashMap) to be initialized lazily at runtime as
+static variables, while still requiring proper synchronization for any mutation. This
+is a deliberate design decision in Rust to make concurrency bugs impossible at compile
+time rather than discovered at runtime.
 #### Reflection Subscriber-2
+1. Yes, I explored src/lib.rs to understand how the app is configured. I found that it
+defines the APP_CONFIG and REQWEST_CLIENT global statics, as well as helper types like
+Result and the compose_error_response function. APP_CONFIG reads environment variables
+such as ROCKET_PORT, APP_INSTANCE_ROOT_URL, APP_PUBLISHER_ROOT_URL, and
+APP_INSTANCE_NAME to configure each receiver instance. This helped me understand why
+changing the .env file is enough to create different instances without modifying code.
+I also explored how REQWEST_CLIENT is set up as a shared HTTP client using lazy_static,
+which is reused across all requests for efficiency.
+2. The Observer pattern makes it very easy to add more subscribers (Receiver instances).
+We just need to call the subscribe endpoint from each new Receiver instance, and the
+Main app automatically registers it and starts sending notifications. The Main app does
+not need to be modified at all — it simply iterates over all registered subscribers and
+notifies each one. Spawning more than one instance of the Main app would be more
+complex, because each Main app instance has its own in-memory SUBSCRIBERS store. If
+two Main app instances run simultaneously, subscribers registered on one would not be
+visible to the other. To support multiple Main app instances, a shared external storage
+(like a database or Redis) would be needed to synchronize subscriber data across
+instances.
+3. Yes, I explored Postman's test scripting feature by writing simple tests to check that
+the response status code is 200 and that the response body contains the expected fields.
+For example, after calling the subscribe endpoint, I added a test to verify the returned
+JSON contains a "url" and "name" field. I also organized my requests into folders in
+the Postman collection (subscribe, unsubscribe, receive, list) to make it easier to
+test each part of the system in order. For group projects, having a well-documented
+Postman collection with tests would help all team members verify the API behavior
+consistently without needing to read the source code.
